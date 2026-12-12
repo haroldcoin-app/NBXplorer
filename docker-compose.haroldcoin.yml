@@ -1,0 +1,32 @@
+# Local development stack for NBXplorer with Haroldcoin (HRLD).
+#
+# Only PostgreSQL is provided: NBXplorer connects to a Haroldcoin node that is
+# already running on the host (haroldcoin-Qt or haroldcoind with server=1,
+# rpcuser=user and rpcpassword=password), RPC on 127.0.0.1:25674 and P2P on
+# 127.0.0.1:25676.
+#
+#   docker compose -f docker-compose.haroldcoin.yml up -d --wait
+#
+# Then start NBXplorer with the "NBXplorer - Haroldcoin" launch profile.
+name: nbxplorer-haroldcoin
+
+services:
+  postgres:
+    image: postgres:18.1
+    command: [ "-c", "random_page_cost=1.0", "-c", "shared_preload_libraries=pg_stat_statements" ]
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      # Bound to localhost only: trust authentication must not be reachable from the network.
+      # 39384 rather than 39383, so it can run next to the upstream regtest/test stacks.
+      - "127.0.0.1:39384:5432"
+    volumes:
+      - "postgres_datadir:/var/lib/postgresql"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres_datadir:

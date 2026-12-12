@@ -65,6 +65,21 @@
       "applicationUrl": "http://localhost:4774",
       "launchUrl": ""
     },
+    "NBXplorer - Haroldcoin": {
+      "commandName": "Project",
+      "commandLineArgs": "--chains=hrld --network=mainnet",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "NBXPLORER_POSTGRES": "User ID=postgres;Application Name=nbxplorer;Include Error Detail=true;Host=localhost;Port=39384;Database=nbxplorer",
+        "NBXPLORER_HRLDRPCURL": "http://127.0.0.1:25674/",
+        "NBXPLORER_HRLDNODEENDPOINT": "127.0.0.1:25676",
+        "NBXPLORER_HRLDRPCUSER": "user",
+        "NBXPLORER_HRLDRPCPASSWORD": "password"
+      },
+      "applicationUrl": "http://localhost:4774",
+      "launchUrl": ""
+    },
     "NBXplorer - DASH on Testnet": {
       "commandName": "Project",
       "commandLineArgs": "--chains=dash --network=testnet",

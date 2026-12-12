@@ -62,6 +62,17 @@ namespace NBXplorer
 			internal set;
 		} = true;
 
+		/// <summary>
+		/// Whether the node answers the P2P <c>getheaders</c> message with <c>headers</c>. When false (e.g. Haroldcoin, which
+		/// answers it like <c>getblocks</c>, with <c>inv</c>), the indexer lists the blocks to download through RPC, and block
+		/// announcements only signal that there may be new blocks.
+		/// </summary>
+		public bool SupportGetHeaders
+		{
+			get;
+			internal set;
+		} = true;
+
 
 		private Serializer _Serializer;
 		public Serializer Serializer

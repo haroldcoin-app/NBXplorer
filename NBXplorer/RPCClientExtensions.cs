@@ -197,17 +197,29 @@ namespace NBXplorer
 			}
 			return metadatas;
 		}
-		public static bool IsWhitelisted(this PeerInfo peer)
+		public record PeerWhitelistInfo(string Address, bool IsWhitelisted);
+
+		/// <summary>
+		/// Finds the peer with the given user agent in <c>getpeerinfo</c>. NBitcoin's <c>GetPeersInfoAsync</c> requires fields
+		/// that legacy nodes (e.g. Haroldcoin, on the Bitcoin Core 0.10 code base) do not return, so only the needed ones are read.
+		/// </summary>
+		public static async Task<PeerWhitelistInfo> GetPeerWhitelistInfoAsync(this RPCClient rpc, string userAgent, CancellationToken cancellationToken = default)
 		{
-			if (peer is null)
-				return false;
-#pragma warning disable CS0618 // Type or member is obsolete
-			if (peer.IsWhiteListed)
-				return true;
-#pragma warning restore CS0618 // Type or member is obsolete
-			if (peer.Permissions.Contains("noban", StringComparer.OrdinalIgnoreCase))
-				return true;
-			return false;
+			var response = await WithRetry(() => rpc.SendCommandAsync("getpeerinfo", cancellationToken), cancellationToken);
+			if (response.Result is not JArray peers)
+				return null;
+			foreach (var peer in peers)
+			{
+				if ((peer["subver"] as JValue)?.Value as string != userAgent)
+					continue;
+				var address = (peer["addr"] as JValue)?.Value as string;
+				if (address is not null && NBitcoin.Utils.TryParseEndpoint(address, 0, out var endpoint) && endpoint is IPEndPoint ipEndpoint)
+					address = ipEndpoint.Address.ToString();
+				var whitelisted = (peer["whitelisted"] as JValue)?.Value is true ||
+								  (peer["permissions"] as JArray)?.Any(p => string.Equals((p as JValue)?.Value as string, "noban", StringComparison.OrdinalIgnoreCase)) is true;
+				return new PeerWhitelistInfo(address, whitelisted);
+			}
+			return null;
 		}
 		public static bool IsSynching(this GetBlockchainInfoResponse blockchainInfo, NBXplorerNetwork network)
 		{
@@ -269,7 +281,10 @@ namespace NBXplorer
 				logger.LogInformation($"{network.CryptoCode}: Created RPC wallet \"{walletName}\"");
 				created = true;
 			}
-			catch (RPCException ex) when (ex.RPCCode == RPCErrorCode.RPC_METHOD_NOT_FOUND)
+			catch (RPCException ex) when (ex.RPCCode == RPCErrorCode.RPC_METHOD_NOT_FOUND ||
+			                              // Legacy nodes (e.g. Haroldcoin, Bitcoin Core 0.10 code base) reject the named parameters
+			                              // of `createwallet` ("Params must be an array"): they have no multiwallet RPC anyway.
+			                              ex.RPCCode == RPCErrorCode.RPC_INVALID_REQUEST)
 			{
 				// Not supported
 				return;
@@ -358,9 +373,14 @@ namespace NBXplorer
 			return new BlockHeaders(headers.Select(h => h.GetAwaiter().GetResult()).Where(h => h is not null).ToList());
 		}
 
+		// Haroldcoin (PIVX 3.2, Bitcoin Core 0.10 code base) implements `getblockheader` with the raw header fields only,
+		// without height nor confirmations. `getblock` returns them, with the same names and semantics.
+		static string GetBlockHeaderInfoMethod(RPCClient rpc)
+		=> rpc.Network?.NetworkSet == Altcoins.Haroldcoin.Instance ? "getblock" : "getblockheader";
+
 		public static async Task<RPCBlockHeader> GetBlockHeaderAsyncEx(this RPCClient rpc, uint256 blk, CancellationToken cancellationToken)
 		{
-			var header = await WithRetry(() => rpc.SendCommandAsync(new NBitcoin.RPC.RPCRequest("getblockheader", new[] { blk.ToString() })
+			var header = await WithRetry(() => rpc.SendCommandAsync(new NBitcoin.RPC.RPCRequest(GetBlockHeaderInfoMethod(rpc), new[] { blk.ToString() })
 			{
 				ThrowIfRPCError = false
 			}, cancellationToken), cancellationToken);
