@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -48,8 +49,15 @@ namespace NBXplorer.Logging
 		static CustomerConsoleLogger()
 		{
 			var logLevelString = GetLogLevelString(LogLevel.Information);
-			_messagePadding = new string(' ', logLevelString.Length + _loglevelPadding.Length);
+			// Continuation lines are aligned after the "<timestamp> <level>: " prefix.
+			_messagePadding = new string(' ', FormatTimestamp(DateTime.UnixEpoch).Length + 1 + logLevelString.Length + _loglevelPadding.Length);
 			_newLineWithMessagePadding = Environment.NewLine + _messagePadding;
+		}
+
+		// UTC, ISO 8601: 2026-12-12T15:15:00.123Z
+		private static string FormatTimestamp(DateTime utcTime)
+		{
+			return utcTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 		}
 
 		internal CustomerConsoleLogger(string name, Func<string, LogLevel, bool> filter, IExternalScopeProvider scopeProvider, ConsoleLoggerProcessor loggerProcessor)
@@ -141,6 +149,8 @@ namespace NBXplorer.Logging
 
 		public virtual void WriteMessage(LogLevel logLevel, string logName, int eventId, string message, Exception exception)
 		{
+			// Taken when the message is logged, not when the queue writes it.
+			var timestamp = FormatTimestamp(DateTime.UtcNow);
 			var logBuilder = _logBuilder;
 			_logBuilder = null;
 
@@ -194,6 +204,7 @@ namespace NBXplorer.Logging
 				// Queue log message
 				_queueProcessor.EnqueueMessage(new LogMessageEntry()
 				{
+					Timestamp = timestamp,
 					Message = logBuilder.ToString(),
 					MessageColor = DefaultConsoleColor,
 					LevelString = hasLevel ? logLevelString : null,
@@ -358,6 +369,11 @@ namespace NBXplorer.Logging
 		// for testing
 		internal virtual void WriteMessage(LogMessageEntry message)
 		{
+			if(message.Timestamp != null)
+			{
+				Console.Write(message.Timestamp + " ", null, null);
+			}
+
 			if(message.LevelString != null)
 			{
 				Console.Write(message.LevelString, message.LevelBackground, message.LevelForeground);
@@ -397,6 +413,7 @@ namespace NBXplorer.Logging
 
 	public struct LogMessageEntry
 	{
+		public string Timestamp;
 		public string LevelString;
 		public ConsoleColor? LevelBackground;
 		public ConsoleColor? LevelForeground;
