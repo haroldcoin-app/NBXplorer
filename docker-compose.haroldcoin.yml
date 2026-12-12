@@ -1,8 +1,9 @@
 # Local development stack for NBXplorer with Haroldcoin (HRLD).
 #
 # Only PostgreSQL is provided: NBXplorer connects to a Haroldcoin node that is
-# already running on the host (haroldcoin-Qt with server=1, or haroldcoind),
-# RPC on 127.0.0.1:25674 and P2P on 127.0.0.1:25676.
+# already running on the host (haroldcoin-Qt or haroldcoind with server=1,
+# rpcuser=user and rpcpassword=password), RPC on 127.0.0.1:25674 and P2P on
+# 127.0.0.1:25676.
 #
 #   docker compose -f docker-compose.haroldcoin.yml up -d --wait
 #

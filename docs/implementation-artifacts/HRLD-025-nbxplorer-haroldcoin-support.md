@@ -63,18 +63,20 @@ index such a tip and skip every block in between, so `inv` is only a signal, and
 
 1. Start PostgreSQL: `docker compose -f docker-compose.haroldcoin.yml up -d --wait` (PostgreSQL 18.1 on `127.0.0.1:39384`,
    trust authentication, data in the `postgres_datadir` volume).
-2. Run a Haroldcoin node with `server=1`, `rpcuser` and `rpcpassword` (RPC `25674`, P2P `25676`). Optionally add
-   `whitelist=127.0.0.1` to its configuration, as NBXplorer recommends at startup.
-3. Give NBXplorer the RPC credentials outside the repository: in `~/.nbxplorer/Main/settings.config`
+2. Run a Haroldcoin node (RPC `25674`, P2P `25676`) with the local development RPC credentials, which are hardcoded in the
+   launch profile:
 
    ```
-   hrld.rpc.user=<rpcuser>
-   hrld.rpc.password=<rpcpassword>
+   server=1
+   rpcuser=user
+   rpcpassword=password
    ```
 
-   or with the `NBXPLORER_HRLDRPCUSER` / `NBXPLORER_HRLDRPCPASSWORD` environment variables.
-4. Start the `NBXplorer - Haroldcoin` launch profile (`dotnet run --project NBXplorer --launch-profile "NBXplorer - Haroldcoin"`).
+   Optionally add `whitelist=127.0.0.1`, as NBXplorer recommends at startup.
+3. Start the `NBXplorer - Haroldcoin` launch profile (`dotnet run --project NBXplorer --launch-profile "NBXplorer - Haroldcoin"`).
    Indexing starts at the node's tip; set `NBXPLORER_HRLDSTARTHEIGHT` to start lower.
+
+On the Production VM, the RPC credentials come from the `NBXPLORER_HRLDRPCUSER` / `NBXPLORER_HRLDRPCPASSWORD` environment variables.
 
 ## Verification
 
