@@ -148,18 +148,23 @@ namespace NBXplorer.Backend
 			await foreach (var item in connection.Events.Reader.ReadAllAsync(token))
 			{
 				await using var conn = await ConnectionFactory.CreateConnectionHelper(Network);
+				if (item is BlocksAnnounced)
+				{
+					if (connection.Node.State == NodeState.HandShaked)
+						await AskNextHeaders(connection.Node, token);
+				}
 				if (item is PullBlocks pb)
 				{
-					var headers = ConsolidatePullBlocks(connection.Events.Reader, pb);
-					var slimChainedBlocks = await RPCClient.GetBlockHeadersAsync(headers.Select(b => b.GetHash()).ToList(), token);
-					headers = headers.Where(b => slimChainedBlocks.ByHashes.ContainsKey(b.GetHash())).ToList();
-					foreach (var batch in headers.Chunk(maxinflight))
+					var hashes = ConsolidatePullBlocks(connection.Events.Reader, pb);
+					var slimChainedBlocks = await RPCClient.GetBlockHeadersAsync(hashes, token);
+					hashes = hashes.Where(h => slimChainedBlocks.ByHashes.ContainsKey(h)).ToList();
+					foreach (var batch in hashes.Chunk(maxinflight))
 					{
 						_ = connection.Node.SendMessageAsync(
 							new GetDataPayload(
-								batch.Select(b => new InventoryVector(connection.Node.AddSupportedOptions(InventoryType.MSG_BLOCK), b.GetHash())
+								batch.Select(h => new InventoryVector(connection.Node.AddSupportedOptions(InventoryType.MSG_BLOCK), h)
 								).ToArray()));
-						var remaining = batch.Select(b => b.GetHash()).ToHashSet();
+						var remaining = batch.ToHashSet();
 						List<Block> unorderedBlocks = new List<Block>();
 						await foreach (var block in connection.Blocks.Reader.ReadAllAsync(token))
 						{
@@ -251,9 +256,9 @@ namespace NBXplorer.Backend
 		}
 
 		// We sometimes receive burst of blocks, with some dups.
-		// This method will pump as much headers from the channel as possible, removing the dups
+		// This method will pump as much block hashes from the channel as possible, removing the dups
 		// along the way.
-		private IList<BlockHeader> ConsolidatePullBlocks(ChannelReader<object> reader, PullBlocks pb)
+		private List<uint256> ConsolidatePullBlocks(ChannelReader<object> reader, PullBlocks pb)
 		{
 			List<PullBlocks> requests = new List<PullBlocks>();
 			requests.Add(pb);
@@ -263,13 +268,12 @@ namespace NBXplorer.Backend
 				requests.Add(pb2);
 			}
 
-			var headerCount = requests.Select(r => r.headers.Count).Sum();
-			HashSet<uint256> blocks = new HashSet<uint256>(headerCount);
-			List<BlockHeader> result = new List<BlockHeader>(headerCount);
-			foreach (var h in requests.SelectMany(r => r.headers))
+			var hashCount = requests.Select(r => r.Hashes.Count).Sum();
+			HashSet<uint256> blocks = new HashSet<uint256>(hashCount);
+			List<uint256> result = new List<uint256>(hashCount);
+			foreach (var h in requests.SelectMany(r => r.Hashes))
 			{
-				h.PrecomputeHash(false, true);
-				if (blocks.Add(h.GetHash()))
+				if (blocks.Add(h))
 					result.Add(h);
 			}
 			return result;
@@ -313,9 +317,8 @@ namespace NBXplorer.Backend
 				{
 					Logger.LogInformation($"Has txindex support");
 				}
-				var peer = (await RPCClient.GetPeersInfoAsync())
-									.FirstOrDefault(p => p.SubVersion == userAgent);
-				if (peer.IsWhitelisted())
+				var peer = await RPCClient.GetPeerWhitelistInfoAsync(userAgent, token);
+				if (peer?.IsWhitelisted is true)
 				{
 					if (firstConnect)
 					{
@@ -329,9 +332,8 @@ namespace NBXplorer.Backend
 				}
 				else
 				{
-					var addressStr = peer.Address is IPEndPoint end ? end.Address.ToString() : peer.Address?.ToString();
 					Logger.LogWarning($"{Network.CryptoCode}: Your NBXplorer server is not whitelisted by your node," +
-						$" you should add \"whitelist={addressStr}\" to the configuration file of your node. (Or use whitebind)");
+						$" you should add \"whitelist={peer.Address}\" to the configuration file of your node. (Or use whitebind)");
 				}
 
 				int waitTime = 10;
@@ -379,8 +381,35 @@ namespace NBXplorer.Backend
 			{
 				indexProgress = await GetDefaultCurrentLocation(token);
 			}
-			await node.SendMessageAsync(new GetHeadersPayload(indexProgress));
+			if (Network.SupportGetHeaders)
+				await node.SendMessageAsync(new GetHeadersPayload(indexProgress));
+			else
+				await PullNextBlocksFromRPC(indexProgress, token);
 			return indexProgress;
+		}
+
+		// The node does not answer `getheaders` with `headers`: list the next blocks of the main chain through RPC instead.
+		// Block `inv` messages can't be used as that list: they interleave announcements of the tip with the requested range.
+		const int MaxBlocksPerRPCPull = 2000;
+		private async Task PullNextBlocksFromRPC(BlockLocator locator, CancellationToken token)
+		{
+			// Like FindForkInGlobalIndex on the node: the first locator block still in the main chain, else the genesis.
+			var forkHeight = 0;
+			foreach (var hash in locator.Blocks)
+			{
+				if (await RPCClient.GetBlockHeaderAsyncEx(hash, token) is { } header)
+				{
+					forkHeight = header.Height;
+					break;
+				}
+			}
+			var count = Math.Min(MaxBlocksPerRPCPull, await RPCClient.GetBlockCountAsync(token) - forkHeight);
+			if (count <= 0)
+				return;
+			var batch = RPCClient.PrepareBatch();
+			var hashes = Enumerable.Range(forkHeight + 1, count).Select(height => batch.GetBlockHashAsync(height, token)).ToArray();
+			await batch.SendBatchAsync(token);
+			_Connection.Events.Writer.TryWrite(new PullBlocks(await Task.WhenAll(hashes)));
 		}
 
 		static int[] BlockLocatorComposition = new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 40, 80, 160, 320, 640, 1280, 2560, 5120, 10240, 20480, 40960 };
@@ -522,13 +551,18 @@ namespace NBXplorer.Backend
 		}
 
 		SlimChainedBlock lastIndexedBlock;
-		record PullBlocks(IList<BlockHeader> headers);
+		record PullBlocks(IList<uint256> Hashes);
+		// A block was announced with `inv`. Only used when the node does not support `getheaders`.
+		record BlocksAnnounced
+		{
+			public static readonly BlocksAnnounced Instance = new();
+		}
 		private void Node_MessageReceived(Node node, IncomingMessage message)
 		{
 			var connection = _Connection;
 			if (message.Message.Payload is HeadersPayload h && h.Headers.Count != 0)
 			{
-				connection.Events.Writer.TryWrite(new PullBlocks(h.Headers));
+				connection.Events.Writer.TryWrite(new PullBlocks(h.Headers.Select(header => header.GetHash()).ToList()));
 			}
 			else if (message.Message.Payload is BlockPayload b)
 			{
@@ -536,6 +570,8 @@ namespace NBXplorer.Backend
 			}
 			else if (message.Message.Payload is InvPayload invs)
 			{
+				if (!Network.SupportGetHeaders && invs.Inventory.Any(i => i.Type == InventoryType.MSG_BLOCK))
+					connection.Events.Writer.TryWrite(BlocksAnnounced.Instance);
 				if (State != BitcoinDWaiterState.Ready)
 					return;
 				var data = new GetDataPayload();
