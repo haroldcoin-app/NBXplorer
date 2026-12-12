@@ -62,7 +62,7 @@ index such a tip and skip every block in between, so `inv` is only a signal, and
 ## Local development
 
 1. Start PostgreSQL: `docker compose -f docker-compose.haroldcoin.yml up -d --wait` (PostgreSQL 18.1 on `127.0.0.1:39384`,
-   trust authentication, data in the `postgres_datadir` volume).
+   user `postgres`, password `postgres`, data in the `postgres_datadir` volume).
 2. Run a Haroldcoin node (RPC `25674`, P2P `25676`) with the local development RPC credentials, which are hardcoded in the
    launch profile:
 
