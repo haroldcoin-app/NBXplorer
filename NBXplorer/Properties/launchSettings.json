@@ -65,7 +65,7 @@
       "applicationUrl": "http://localhost:4774",
       "launchUrl": ""
     },
-    "NBXplorer - Haroldcoin": {
+    "Haroldcoin": {
       "commandName": "Project",
       "commandLineArgs": "--chains=hrld --network=mainnet",
       "launchBrowser": false,

@@ -73,7 +73,7 @@ index such a tip and skip every block in between, so `inv` is only a signal, and
    ```
 
    Optionally add `whitelist=127.0.0.1`, as NBXplorer recommends at startup.
-3. Start the `NBXplorer - Haroldcoin` launch profile (`dotnet run --project NBXplorer --launch-profile "NBXplorer - Haroldcoin"`).
+3. Start the `Haroldcoin` launch profile (`dotnet run --project NBXplorer --launch-profile Haroldcoin`).
    Indexing starts at the node's tip; set `NBXPLORER_HRLDSTARTHEIGHT` to start lower.
 
 On the Production VM, the RPC credentials come from the `NBXPLORER_HRLDRPCUSER` / `NBXPLORER_HRLDRPCPASSWORD` environment variables.

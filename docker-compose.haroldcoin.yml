@@ -7,7 +7,7 @@
 #
 #   docker compose -f docker-compose.haroldcoin.yml up -d --wait
 #
-# Then start NBXplorer with the "NBXplorer - Haroldcoin" launch profile.
+# Then start NBXplorer with the "Haroldcoin" launch profile.
 name: nbxplorer-haroldcoin
 
 services:
